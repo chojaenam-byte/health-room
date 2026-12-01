@@ -146,7 +146,7 @@ function tickClock(){
 }
 tickClock();setInterval(tickClock,1000);
 
-function apiCall(params){
+function rawCall(params){
   return new Promise((resolve)=>{
     const cb='cb'+Date.now()+Math.floor(Math.random()*9999);
     window[cb]=(d)=>{delete window[cb];const el=document.getElementById('s_'+cb);if(el)el.remove();resolve(d);};
@@ -157,6 +157,27 @@ function apiCall(params){
     document.head.appendChild(s);
     setTimeout(()=>{if(window[cb]){delete window[cb];const el=document.getElementById('s_'+cb);if(el)el.remove();resolve({error:'timeout'});}},15000);
   });
+}
+
+/* 서버가 비밀번호를 확인한다. 거절당하면 이 기기에서 한 번만 묻고 기억한다. */
+const KEY_NAME = 'hr_v1_key';
+let askingKey = false;
+const getKey = () => { try { return localStorage.getItem(KEY_NAME) || ''; } catch (e) { return ''; } };
+async function apiCall(params) {
+  const sent = getKey();
+  let r = await rawCall(Object.assign({}, params, { k: sent }));
+  // 동시에 나간 요청: 그사이 다른 요청에서 비밀번호를 받았으면 다시 묻지 않고 그걸로 다시 보낸다
+  if (r && r.error === 'unauthorized' && getKey() && getKey() !== sent) return rawCall(Object.assign({}, params, { k: getKey() }));
+  if (r && r.error === 'unauthorized' && !askingKey) {
+    askingKey = true;
+    const v = (prompt('보건실 비밀번호를 입력하세요.\n이 기기에서 한 번만 입력하면 됩니다.') || '').trim();
+    askingKey = false;
+    if (v) {
+      try { localStorage.setItem(KEY_NAME, v); } catch (e) {}
+      r = await rawCall(Object.assign({}, params, { k: v }));
+    }
+  }
+  return r;
 }
 
 async function loadStudents(){
